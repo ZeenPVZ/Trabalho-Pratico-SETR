@@ -1,0 +1,24 @@
+# Arduino IDE e ficheiros de compilação
+build/
+*.hex
+*.elf
+*.eep
+*.map
+*.bin
+*.o
+*.d
+
+# Ficheiros temporários e backups de editores
+*.tmp
+*.bak
+*.swp
+*~
+
+# Configuração local de editores
+.vscode/
+.idea/
+
+# Ficheiros gerados pelo sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
