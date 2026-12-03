@@ -22,7 +22,7 @@ Circuito B/
 
 ## Ligações
 
-### Circuito A - sketch atual
+### Circuito A - Monitorização das condições de circulação
 
 O ficheiro atual da pasta A é igual ao sketch do Sistema B. Por isso, as ligações abaixo descrevem o hardware desse código, não a iluminação pública prevista para o Sistema A.
 
@@ -71,13 +71,9 @@ O enunciado pede os quatro sistemas seguintes:
 
 Cada sistema deve incluir um requisito adicional: interrupções, IoT Dashboard, multitasking ou análise de desempenho. Os sketches atualmente nas pastas A e B enviam dados série no formato `DADOS;...` para integração com um IoT Dashboard; o dashboard externo ainda não está incluído. A cópia na pasta A continua sem implementar a iluminação pública. Os requisitos adicionais dos sistemas C e D devem ser definidos e documentados com a implementação.
 
-## Relatório e entrega
-
-O relatório Smart Mobility deve incluir capa, índice, introdução, análise e arquitetura HW/SW, implementação, testes e resultados, conclusão e referências. Deve também incluir ligações para os vídeos dos quatro sistemas. O enunciado indica entrega em PDF no Moodle até **30 de dezembro de 2026**, com o nome `TP_SETR_NNNN_NNNN.pdf` (substituir `NNNN` pelos números de aluno).
-
 ## Grupo
 
-- **Elementos:** [nomes e números de aluno]
+- **Elementos:** [Afonso Ferreira - 27981, José Oliveira - 16941, José Rebelo - 31516]
 - **Curso:** Engenharia de Sistemas Informáticos
 - **Unidade curricular:** Sistemas Embebidos em Tempo Real
-- **Ano letivo:** [indicar]
+- **Ano letivo:** [2026/2027]
