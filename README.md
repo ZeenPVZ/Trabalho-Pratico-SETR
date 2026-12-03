@@ -22,7 +22,7 @@ Circuito B/
 
 ## Ligações
 
-### Circuito A - sketch atual
+### Circuito A - Monitorização das condições de circulação
 
 O ficheiro atual da pasta A é igual ao sketch do Sistema B. Por isso, as ligações abaixo descrevem o hardware desse código, não a iluminação pública prevista para o Sistema A.
 
@@ -52,7 +52,7 @@ Os botões usam `INPUT_PULLUP`, por isso ficam normalmente em HIGH e são lidos 
 
 ## Como executar
 
-### Sketch na pasta Circuito A
+### Sistema A - Arduino Uno
 
 Abra `Circuito A/Circuito_A/Circuito_A.ino` na Arduino IDE e selecione Arduino Uno. Como o ficheiro é atualmente igual ao do Sistema B, precisa das bibliotecas **DHT sensor library** e **Adafruit Unified Sensor**; LiquidCrystal e EEPROM já vêm com o ambiente Arduino. O Monitor Série funciona a **9600 baud**. Este sketch não corresponde ao Sistema A de iluminação pública.
 
@@ -78,13 +78,9 @@ O enunciado pede os quatro sistemas seguintes:
 
 Esta é a distribuição proposta para os quatro sistemas. A pasta A ainda contém uma cópia do sketch B, pelo que a implementação de multitasking para a iluminação pública continua pendente.
 
-## Relatório e entrega
-
-O relatório Smart Mobility deve incluir capa, índice, introdução, análise e arquitetura HW/SW, implementação, testes e resultados, conclusão e referências. Deve também incluir ligações para os vídeos dos quatro sistemas. O enunciado indica entrega em PDF no Moodle até **30 de dezembro de 2026**, com o nome `TP_SETR_NNNN_NNNN.pdf` (substituir `NNNN` pelos números de aluno).
-
 ## Grupo
 
-- **Elementos:** [nomes e números de aluno]
+- **Elementos:** Afonso Ferreira - 27981, José Oliveira - 16941, José Rebelo - 31516
 - **Curso:** Engenharia de Sistemas Informáticos
 - **Unidade curricular:** Sistemas Embebidos em Tempo Real
-- **Ano letivo:** [indicar]
+- **Ano letivo:** 2026/2027
