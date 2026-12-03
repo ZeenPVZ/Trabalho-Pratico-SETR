@@ -4,7 +4,7 @@ Projeto prático da unidade curricular **Sistemas Embebidos em Tempo Real (SETR)
 
 ## Estado atual
 
-- **Sistema A - Iluminação pública:** existe um diagrama Wokwi com LDR, PIR, recetor IR, comando remoto e três LEDs. A tabela de ligações está abaixo. **Atenção:** o ficheiro `Circuito A/Circuito_A/sketch/sketch.ino` contém atualmente código do Sistema B (DHT, LCD e botões), que não corresponde a este diagrama.
+- **Pasta Circuito A:** contém atualmente um sketch igual ao da pasta Circuito B. Usa DHT11, LCD 16x2, potenciómetro, botões e buzzer. Este código ainda não implementa a iluminação pública do Sistema A.
 - **Sistema B - Condições de circulação:** existe código Arduino para Arduino Uno. Usa DHT11, LCD 16x2, potenciómetro de contraste, três botões e buzzer. Os limiares são ajustáveis e guardados na EEPROM. O estado é NORMAL, ATENCAO, ALERTA ou ERRO; quando temperatura e humidade ultrapassam os limiares críticos, o LCD e o buzzer piscam. O programa envia leituras e limiares pela porta série em linhas `DADOS;...` para integração com um dashboard, mas o dashboard externo ainda não está incluído.
 - **Sistema C - Segurança nas passadeiras:** por iniciar; ligações a definir com a implementação.
 - **Sistema D - Estacionamento inteligente:** por iniciar; ligações a definir com a implementação.
@@ -14,10 +14,7 @@ Projeto prático da unidade curricular **Sistemas Embebidos em Tempo Real (SETR)
 ```text
 Circuito A/
   Circuito_A/
-    diagram.json                 # montagem Wokwi do Sistema A
-    libraries.txt                # bibliotecas Wokwi
-    wokwi-project.txt            # ligação para o projeto Wokwi
-    sketch/sketch.ino            # atualmente contém código do Sistema B
+    Circuito_A.ino               # atualmente igual ao sketch do Sistema B
 Circuito B/
   Circuito_B/
     Circuito_B.ino               # código Arduino do Sistema B
@@ -25,17 +22,19 @@ Circuito B/
 
 ## Ligações
 
-### Circuito A - Iluminação pública (diagrama Wokwi)
+### Circuito A - sketch atual
+
+O ficheiro atual da pasta A é igual ao sketch do Sistema B. Por isso, as ligações abaixo descrevem o hardware desse código, não a iluminação pública prevista para o Sistema A.
 
 | Componente | Ligação |
 |---|---|
-| Módulo LDR | VCC -> 5V, GND -> GND, AO -> A0 (DO não utilizado) |
-| Sensor PIR | VCC -> 5V, GND -> GND, OUT -> pino 2 |
-| Recetor IR | VCC -> 5V, GND -> GND, DAT -> pino 7 |
-| LED 1 | Pino 5 -> resistência 220 Ω -> ânodo; cátodo -> GND |
-| LED 2 | Pino 6 -> resistência 220 Ω -> ânodo; cátodo -> GND |
-| LED 3 | Pino 9 -> resistência 220 Ω -> ânodo; cátodo -> GND |
-| Comando IR Wokwi | Componente virtual, comunica com o recetor IR; sem ligação elétrica |
+| LCD 16x2 | VSS -> GND, VDD -> 5V, RS -> 12, RW -> GND, E -> 11, D4 -> 5, D5 -> 4, D6 -> 3, D7 -> 2, A -> resistência 220 Ω -> 5V, K -> GND |
+| Potenciómetro 10 kΩ | Pernas das pontas -> 5V e GND; perna do meio -> V0 do LCD |
+| DHT11 (módulo de 3 pinos) | DATA -> pino 7, VCC -> 5V, GND -> GND |
+| Buzzer | Positivo -> pino 8, negativo -> GND |
+| Botão MENU | Uma perna -> pino 9; outra -> GND |
+| Botão + | Uma perna -> pino 10; outra -> GND |
+| Botão - | Uma perna -> pino 6; outra -> GND |
 
 ### Circuito B - Monitorização das condições de circulação
 
@@ -53,9 +52,9 @@ Os botões usam `INPUT_PULLUP`, por isso ficam normalmente em HIGH e são lidos 
 
 ## Como executar
 
-### Sistema A - Wokwi
+### Sketch na pasta Circuito A
 
-Abra `Circuito A/Circuito_A/wokwi-project.txt` para aceder à simulação. Para abrir os ficheiros locais no Wokwi, importe a pasta `Circuito A/Circuito_A`. A biblioteca IRremote é necessária. Antes de executar, corrija a divergência entre o diagrama A e o `sketch.ino` indicado acima.
+Abra `Circuito A/Circuito_A/Circuito_A.ino` na Arduino IDE e selecione Arduino Uno. Como o ficheiro é atualmente igual ao do Sistema B, precisa das bibliotecas **DHT sensor library** e **Adafruit Unified Sensor**; LiquidCrystal e EEPROM já vêm com o ambiente Arduino. O Monitor Série funciona a **9600 baud**. Este sketch não corresponde ao Sistema A de iluminação pública.
 
 ### Sistema B - Arduino Uno
 
@@ -70,7 +69,7 @@ O enunciado pede os quatro sistemas seguintes:
 - **C - Segurança nas passadeiras:** LEDs de sinalização, deteção de veículos e peões, botão de prevenção e aviso sonoro.
 - **D - Estacionamento inteligente:** teclado 4x4 e PIN guardado na EEPROM, barreira com servo, sensor ultrassónico e contagem de lugares de 0 a 8.
 
-Cada sistema deve incluir um requisito adicional: interrupções, IoT Dashboard, multitasking ou análise de desempenho. O Sistema B fornece dados série para integração com um IoT Dashboard. Os requisitos adicionais dos restantes sistemas devem ser definidos e documentados com a implementação.
+Cada sistema deve incluir um requisito adicional: interrupções, IoT Dashboard, multitasking ou análise de desempenho. Os sketches atualmente nas pastas A e B enviam dados série no formato `DADOS;...` para integração com um IoT Dashboard; o dashboard externo ainda não está incluído. A cópia na pasta A continua sem implementar a iluminação pública. Os requisitos adicionais dos sistemas C e D devem ser definidos e documentados com a implementação.
 
 ## Relatório e entrega
 
