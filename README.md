@@ -69,7 +69,14 @@ O enunciado pede os quatro sistemas seguintes:
 - **C - Segurança nas passadeiras:** LEDs de sinalização, deteção de veículos e peões, botão de prevenção e aviso sonoro.
 - **D - Estacionamento inteligente:** teclado 4x4 e PIN guardado na EEPROM, barreira com servo, sensor ultrassónico e contagem de lugares de 0 a 8.
 
-Cada sistema deve incluir um requisito adicional: interrupções, IoT Dashboard, multitasking ou análise de desempenho. Os sketches atualmente nas pastas A e B enviam dados série no formato `DADOS;...` para integração com um IoT Dashboard; o dashboard externo ainda não está incluído. A cópia na pasta A continua sem implementar a iluminação pública. Os requisitos adicionais dos sistemas C e D devem ser definidos e documentados com a implementação.
+## Distribuição dos requisitos adicionais
+
+- **Sistema A - Multitasking:** uma tarefa lê os sensores e outra trata do comando IR e atualiza o PWM dos LEDs.
+- **Sistema B - Dashboard IoT:** temperatura e humidade são enviadas para visualização remota. O sketch envia dados série no formato `DADOS;...`; o dashboard externo ainda não está incluído.
+- **Sistema C - Interrupções:** o botão do peão pode ser tratado por uma ISR para ativar o aviso da passadeira.
+- **Sistema D - Análise de desempenho:** comparar duas versões não bloqueantes da verificação do teclado e do PIN.
+
+Esta é a distribuição proposta para os quatro sistemas. A pasta A ainda contém uma cópia do sketch B, pelo que a implementação de multitasking para a iluminação pública continua pendente.
 
 ## Relatório e entrega
 
