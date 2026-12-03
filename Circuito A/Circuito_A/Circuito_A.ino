@@ -1,364 +1,265 @@
 /*
  * ============================================================================
  *  SETR — Trabalho Prático "Smart Mobility"
- *  Sistema B — Monitorização das condições de circulação
- *  Requisito adicional: IoT DASHBOARD (dados enviados pela série para um
- *                       dashboard no PC, em linhas "DADOS;...")
- *  Plataforma: Arduino Uno físico (maquete) — o Tinkercad não tem DHT11/22
+ *  Sistema A — Iluminação pública inteligente
+ *  Requisito adicional: MULTITASKING (escalonador cooperativo com millis())
  * ============================================================================
  *
  *  Funcionamento:
- *   - De 2 em 2 s lê a temperatura e a humidade do DHT e compara-as com
- *     4 limiares configuráveis (atenção e crítico, para T e para H):
- *       NORMAL : T e H abaixo dos limiares de atenção
- *       ATENCAO: pelo menos uma ultrapassa o limiar de atenção
- *                -> 1.ª linha do LCD com a mensagem de aviso
- *       ALERTA : as duas ultrapassam o limiar crítico
- *                -> mensagem intermitente no LCD + buzzer intermitente
- *   - A 2.ª linha do LCD mostra sempre os valores medidos.
- *   - Botões para ajustar os limiares sem reprogramar:
- *       MENU : entra no modo de edição / passa ao limiar seguinte /
- *              depois do último, sai e guarda
- *       +  / - : aumenta / diminui o limiar mostrado
- *     Os limiares ficam guardados na EEPROM (mantêm-se ao desligar).
- *   - Monitor série: limiares no arranque + valores a cada leitura.
+ *   - Modo AUTOMÁTICO: o LDR define o nível de iluminação
+ *       dia        -> nível 0 (0%)
+ *       crepúsculo -> nível 1 (30%)
+ *       noite      -> nível 2 (60%)
+ *     À noite, se o PIR detetar presença, a iluminação sobe para 100%
+ *     e mantém-se assim durante TEMPO_PRESENCA_MS após o último movimento.
+ *   - Modo MANUAL: o nível é escolhido no comando IR (0%, 30%, 60%, 100%).
+ *   - A tecla de modo do comando alterna entre AUTO e MANUAL
+ *     (comando real: CH ou PLAY/PAUSE; simulador: POWER ou FUNC/STOP).
+ *
+ *  Multitasking — duas tarefas periódicas concorrentes:
+ *   - Tarefa 1 "Atuação"  (20 ms):  lê o comando IR e atualiza o PWM dos LEDs.
+ *   - Tarefa 2 "Sensores" (100 ms): lê o LDR e o PIR e calcula o nível
+ *                                    automático; de 1 em 1 s escreve o estado
+ *                                    no monitor série.
+ *   Escalonamento cíclico, cooperativo (não-preemptivo), com períodos fixos.
+ *   As tarefas estão ordenadas por período (a mais curta primeiro), o que
+ *   lhe dá prioridade quando ambas ficam prontas no mesmo instante.
+ *   Nenhuma tarefa usa delay(), por isso nenhuma bloqueia a outra.
  *
  *  Ligações (Arduino Uno):
- *   - LCD 16x2: RS->12, E->11, D4->5, D5->4, D6->3, D7->2, RW->GND,
- *               VSS->GND, VDD->5V, A->220 Ω->5V, K->GND
- *   - Potenciómetro 10 kΩ: extremos a 5V e GND, cursor (meio) -> V0 do LCD
- *   - DHT11 (módulo de 3 pinos): DATA->7, VCC->5V, GND->GND
- *   - Buzzer: + -> 8, - -> GND
- *   - Botões (uma perna no pino, a outra no GND; usa INPUT_PULLUP):
- *       MENU -> 9, + -> 10, - -> 6
- *
- *  Bibliotecas: LiquidCrystal e EEPROM (já incluídas no IDE),
- *               "DHT sensor library" e "Adafruit Unified Sensor" (Adafruit)
+ *   - LDR (divisor de tensão com resistência de 10 kΩ), uma de duas formas:
+ *       LDR_LIGADO_AO_5V = 0:  5V -> 10 kΩ -> A0 -> LDR -> GND
+ *                              (mais luz = tensão MAIS BAIXA em A0)
+ *       LDR_LIGADO_AO_5V = 1:  5V -> LDR -> A0 -> 10 kΩ -> GND
+ *                              (mais luz = tensão MAIS ALTA em A0)
+ *   - PIR: OUT -> pino 2
+ *   - Recetor IR: OUT -> pino 7
+ *   - LEDs: pinos 5, 6 e 9 -> resistência 220 Ω -> LED -> GND
+ *     (os pinos 3 e 11 não podem ser usados: o IRremote ocupa o Timer2,
+ *      que gera o PWM desses pinos)
  * ============================================================================
  */
 
-#include <LiquidCrystal.h>
-#include <DHT.h>
-#include <EEPROM.h>
+#include <IRremote.h>
+
+// ============================ CONFIGURAÇÃO ==================================
+// 1 = comando físico "Car MP3" (Arduino real), 0 = simulador (Tinkercad/Wokwi)
+#define COMANDO_REAL 1
+
+// Posição do LDR no divisor de tensão (ver "Ligações" acima)
+#define LDR_LIGADO_AO_5V 0
+// ============================================================================
 
 // ----------------------------- Pinos ----------------------------------------
-const uint8_t PIN_DHT       = 7;
-const uint8_t PIN_BUZZER    = 8;
-const uint8_t PIN_BTN_MENU  = 9;
-const uint8_t PIN_BTN_MAIS  = 10;
-const uint8_t PIN_BTN_MENOS = 6;
+const uint8_t PIN_LDR = A0;
+const uint8_t PIN_PIR = 2;
+const uint8_t PIN_IR  = 7;
+const uint8_t PINS_LED[] = {5, 6, 9};            // PWM no Timer0/Timer1
+const uint8_t N_LEDS = sizeof(PINS_LED) / sizeof(PINS_LED[0]);
 
-#define TIPO_DHT DHT11            // mudar para DHT22 se for esse o sensor
+// ------------------------ Níveis de iluminação ------------------------------
+// Índice do nível -> percentagem de brilho
+//   0 = 0%, 1 = 30%, 2 = 60%, 3 = 100%
+const uint8_t PERCENTAGEM[] = {0, 30, 60, 100};
+const uint8_t NIVEL_MAX = 3;
 
-LiquidCrystal lcd(12, 11, 5, 4, 3, 2);   // RS, E, D4, D5, D6, D7
-DHT dht(PIN_DHT, TIPO_DHT);
+// --------------------- Limiares do LDR (em volts) ---------------------------
+// Ajustar depois de ver os valores no monitor série.
+#if LDR_LIGADO_AO_5V
+  // Mais luz = tensão mais alta
+  const float V_DIA   = 3.5;   // acima disto: dia   -> nível 0
+  const float V_NOITE = 1.5;   // abaixo disto: noite -> nível 2
+#else
+  // Mais luz = tensão mais baixa
+  const float V_DIA   = 1.5;   // abaixo disto: dia  -> nível 0
+  const float V_NOITE = 3.5;   // acima disto: noite -> nível 2
+#endif
+// Entre os dois limiares: crepúsculo -> nível 1
 
-// --------------------------- Temporizações ----------------------------------
-const unsigned long PERIODO_LEITURA_MS = 2000;   // DHT11: no máximo 1 leitura/s
-const unsigned long PERIODO_PISCA_MS   = 500;    // intermitência do alerta
-const unsigned long DEBOUNCE_MS        = 50;
-const unsigned long TIMEOUT_EDICAO_MS  = 15000;  // sai da edição sem teclas
-const unsigned int  FREQ_BUZZER_HZ     = 2000;
+// Tempo em que a luz fica a 100% depois do último movimento detetado
+const unsigned long TEMPO_PRESENCA_MS = 5000;
 
-// ----------------------------- Limiares -------------------------------------
-struct Limiares {
-  int16_t tAten;   // °C
-  int16_t tCrit;   // °C
-  int16_t hAten;   // %
-  int16_t hCrit;   // %
-};
-const Limiares LIM_DEFEITO = {28, 32, 70, 85};
-Limiares lim;
+// ------------------- Códigos do comando IR (protocolo NEC) ------------------
+// Valores do campo decodedIRData.command. Se algum botão não funcionar,
+// carreguem nele: o código aparece no monitor série e pode ser posto aqui.
+#if COMANDO_REAL
+  // Comando "Car MP3" de 21 teclas
+  const uint8_t IR_MODO[] = {0x46, 0x43};        // CH, PLAY/PAUSE
+  const uint8_t IR_0[]    = {0x16};
+  const uint8_t IR_1[]    = {0x0C};
+  const uint8_t IR_2[]    = {0x18};
+  const uint8_t IR_3[]    = {0x5E};
+  #define NOME_TECLA_MODO "CH"
+#else
+  //                         Tinkercad   Wokwi
+  const uint8_t IR_MODO[] = {0x00, 0x02, 0xA2};  // POWER, FUNC/STOP | POWER
+  const uint8_t IR_0[]    = {0x0C,       0x68};
+  const uint8_t IR_1[]    = {0x10,       0x30};
+  const uint8_t IR_2[]    = {0x11,       0x18};
+  const uint8_t IR_3[]    = {0x12,       0x7A};
+  #define NOME_TECLA_MODO "POWER"
+#endif
 
-// Limites físicos do DHT11 (0–50 °C, 20–90 %)
-const int16_t T_MIN = 0,  T_MAX = 50;
-const int16_t H_MIN = 20, H_MAX = 95;
-
-// EEPROM: byte 0 = marca de validade, a seguir a struct dos limiares
-const uint8_t EEPROM_MARCA = 0xB5;
-const int     EEPROM_END_LIM = 1;
-
-// Parâmetros editáveis (mesma ordem da struct)
-const uint8_t N_PARAMS = 4;
-const char* const NOMES_PARAM[N_PARAMS]    = {"T atencao", "T critico",
-                                              "H atencao", "H critico"};
-const char* const UNIDADES_PARAM[N_PARAMS] = {"C", "C", "%", "%"};
-
-// ------------------------------ Estado --------------------------------------
-enum Estado { NORMAL, ATENCAO, ALERTA, ERRO_SENSOR };
-const char* const NOMES_ESTADO[] = {"NORMAL", "ATENCAO", "ALERTA", "ERRO"};
-
-Estado estado = NORMAL;
-float  temperatura = NAN;
-float  humidade    = NAN;
-bool   tAcimaAten = false, hAcimaAten = false;   // para a mensagem de aviso
-
-bool    modoEdicao  = false;
-uint8_t paramAtual  = 0;
-unsigned long tUltimaTecla = 0;
-
-unsigned long tLeitura = 0;
-unsigned long tPisca   = 0;
-bool piscaLigado = true;
-
-// ------------------------------ Botões --------------------------------------
-// Anti-ressalto não bloqueante: só aceita a mudança depois de estável
-// durante DEBOUNCE_MS. Devolve true apenas no instante em que é premido.
-struct Botao {
-  uint8_t pino;
-  bool estavel;               // último estado aceite (HIGH = solto)
-  bool leitura;               // última leitura em bruto
-  unsigned long tMudanca;
-};
-Botao btnMenu  = {PIN_BTN_MENU,  HIGH, HIGH, 0};
-Botao btnMais  = {PIN_BTN_MAIS,  HIGH, HIGH, 0};
-Botao btnMenos = {PIN_BTN_MENOS, HIGH, HIGH, 0};
-
-bool foiPremido(Botao &b) {
-  bool l = digitalRead(b.pino);
-  if (l != b.leitura) {
-    b.leitura = l;
-    b.tMudanca = millis();
-  }
-  if (millis() - b.tMudanca >= DEBOUNCE_MS && l != b.estavel) {
-    b.estavel = l;
-    return b.estavel == LOW;   // INPUT_PULLUP: premido = LOW
+// Devolve true se o código cmd estiver na lista
+bool codigoEm(uint8_t cmd, const uint8_t lista[], uint8_t n) {
+  for (uint8_t i = 0; i < n; i++) {
+    if (lista[i] == cmd) return true;
   }
   return false;
 }
+#define EM(cmd, lista) codigoEm(cmd, lista, sizeof(lista))
+
+// ------------------------------ Estado --------------------------------------
+enum Modo { AUTOMATICO, MANUAL };
+
+Modo    modo        = AUTOMATICO;
+uint8_t nivelAuto   = 0;      // nível calculado pela tarefa de sensores
+uint8_t nivelManual = 0;      // nível escolhido no comando
+uint8_t nivelAtual  = 0;      // nível efetivamente aplicado aos LEDs
+float   tensaoLDR   = 0.0;    // tensão lida no LDR (V)
+bool    movimento   = false;  // presença ativa (inclui tempo de retenção)
+unsigned long ultimoMovimento = 0;
+uint8_t contadorLog = 0;      // conta execuções da tarefa de sensores
+
+// --------------------------- Escalonador ------------------------------------
+// Cada tarefa tem um período, o instante da última execução e a função.
+struct Tarefa {
+  unsigned long periodo;       // ms
+  unsigned long ultimaExec;    // ms
+  void (*funcao)();
+};
+
+void tarefaAtuacao();
+void tarefaSensores();
+
+// Ordem = prioridade: a tarefa de período mais curto vem primeiro
+Tarefa tarefas[] = {
+  {20,  0, tarefaAtuacao},
+  {100, 0, tarefaSensores},
+};
+const uint8_t N_TAREFAS = sizeof(tarefas) / sizeof(tarefas[0]);
 
 // ============================================================================
-//  Limiares: acesso, validação e EEPROM
+//  Funções auxiliares
 // ============================================================================
-int16_t* valorParam(uint8_t i) {
-  switch (i) {
-    case 0:  return &lim.tAten;
-    case 1:  return &lim.tCrit;
-    case 2:  return &lim.hAten;
-    default: return &lim.hCrit;
-  }
+
+const char* nomeModo() {
+  return (modo == AUTOMATICO) ? "AUTO  " : "MANUAL";
 }
 
-// Intervalo permitido para cada limiar (garante atenção < crítico)
-void limitesParam(uint8_t i, int16_t &mn, int16_t &mx) {
-  switch (i) {
-    case 0:  mn = T_MIN;          mx = lim.tCrit - 1; break;
-    case 1:  mn = lim.tAten + 1;  mx = T_MAX;         break;
-    case 2:  mn = H_MIN;          mx = lim.hCrit - 1; break;
-    default: mn = lim.hAten + 1;  mx = H_MAX;         break;
-  }
-}
-
-bool limiaresValidos(const Limiares &l) {
-  return l.tAten >= T_MIN && l.tCrit <= T_MAX && l.tAten < l.tCrit &&
-         l.hAten >= H_MIN && l.hCrit <= H_MAX && l.hAten < l.hCrit;
-}
-
-void carregarLimiares() {
-  if (EEPROM.read(0) == EEPROM_MARCA) {
-    EEPROM.get(EEPROM_END_LIM, lim);
-    if (limiaresValidos(lim)) return;
-  }
-  lim = LIM_DEFEITO;           // primeira utilização ou dados inválidos
-}
-
-void guardarLimiares() {
-  EEPROM.put(EEPROM_END_LIM, lim);   // put só escreve os bytes que mudaram
-  EEPROM.update(0, EEPROM_MARCA);
-}
-
-void imprimirLimiares() {
-  Serial.println(F("Limiares definidos:"));
-  Serial.print(F("  Temperatura: atencao > ")); Serial.print(lim.tAten);
-  Serial.print(F(" C | critico > "));            Serial.print(lim.tCrit);
-  Serial.println(F(" C"));
-  Serial.print(F("  Humidade:    atencao > ")); Serial.print(lim.hAten);
-  Serial.print(F(" % | critico > "));            Serial.print(lim.hCrit);
+// Escreve uma linha com o estado completo do sistema
+void imprimirEstado() {
+  Serial.print(F("Modo: "));        Serial.print(nomeModo());
+  Serial.print(F(" | Nivel: "));    Serial.print(nivelAtual);
+  Serial.print(F(" | LDR: "));      Serial.print(tensaoLDR, 2);
+  Serial.print(F(" V | Movimento: "));
+  Serial.print(movimento ? F("SIM") : F("NAO"));
+  Serial.print(F(" | Brilho: "));   Serial.print(PERCENTAGEM[nivelAtual]);
   Serial.println(F(" %"));
 }
 
-// ============================================================================
-//  Avaliação do estado
-// ============================================================================
-Estado avaliar(float t, float h) {
-  tAcimaAten = t > lim.tAten;
-  hAcimaAten = h > lim.hAten;
-  bool tAcimaCrit = t > lim.tCrit;
-  bool hAcimaCrit = h > lim.hCrit;
-
-  if (tAcimaCrit && hAcimaCrit) return ALERTA;    // ambas críticas
-  if (tAcimaAten || hAcimaAten) return ATENCAO;   // pelo menos uma em atenção
-  return NORMAL;
-}
-
-// Mensagem de aviso (16 caracteres, cabe na 1.ª linha do LCD)
-const char* mensagemAtencao() {
-  if (tAcimaAten && hAcimaAten) return "ATEN:TEMP+HUMID.";
-  if (hAcimaAten)               return "ATEN:PISO HUMIDO";
-  return                               "ATEN:TEMP. ALTA";
-}
-
-// ============================================================================
-//  Saídas: LCD e buzzer
-// ============================================================================
-// Escreve uma linha completa do LCD, preenchendo o resto com espaços
-void escreverLinha(uint8_t linha, const char* texto) {
-  lcd.setCursor(0, linha);
-  uint8_t n = 0;
-  while (texto[n] != '\0' && n < 16) {
-    lcd.print(texto[n]);
-    n++;
-  }
-  while (n < 16) {
-    lcd.print(' ');
-    n++;
-  }
-}
-
-void mostrarValores() {
-  char tTxt[7];
-  char linha[17];
-  dtostrf(temperatura, 4, 1, tTxt);             // ex.: "21.5"
-  snprintf(linha, sizeof(linha), "T:%sC  H:%d%%", tTxt, (int)(humidade + 0.5));
-  escreverLinha(1, linha);
-}
-
-void mostrarEdicao() {
-  char linha[17];
-  snprintf(linha, sizeof(linha), "Editar %s", NOMES_PARAM[paramAtual]);
-  escreverLinha(0, linha);
-  snprintf(linha, sizeof(linha), "Valor: %d %s +/-",
-           *valorParam(paramAtual), UNIDADES_PARAM[paramAtual]);
-  escreverLinha(1, linha);
-}
-
-// Atualiza o LCD e o buzzer conforme o estado (chamada de 500 em 500 ms)
-void atualizarSaidas() {
-  if (modoEdicao) {
-    noTone(PIN_BUZZER);
-    mostrarEdicao();
-    return;
-  }
-
-  switch (estado) {
-    case NORMAL:
-      noTone(PIN_BUZZER);
-      escreverLinha(0, "ESTADO: NORMAL");
-      mostrarValores();
-      break;
-
-    case ATENCAO:
-      noTone(PIN_BUZZER);
-      escreverLinha(0, mensagemAtencao());
-      mostrarValores();
-      break;
-
-    case ALERTA:
-      // Mensagem e buzzer intermitentes, em sincronia
-      if (piscaLigado) {
-        escreverLinha(0, "ALERTA: CRITICO!");
-        tone(PIN_BUZZER, FREQ_BUZZER_HZ);
-      } else {
-        escreverLinha(0, "");
-        noTone(PIN_BUZZER);
-      }
-      mostrarValores();
-      break;
-
-    case ERRO_SENSOR:
-      noTone(PIN_BUZZER);
-      escreverLinha(0, "ERRO SENSOR DHT");
-      escreverLinha(1, "Verificar ligac.");
-      break;
-  }
-}
-
-// ============================================================================
-//  Leitura do sensor e envio para a série / dashboard
-// ============================================================================
-void enviarSerie() {
-  // Linha legível
-  Serial.print(F("T: "));        Serial.print(temperatura, 1);
-  Serial.print(F(" C | H: "));   Serial.print(humidade, 0);
-  Serial.print(F(" % | Estado: "));
-  Serial.println(NOMES_ESTADO[estado]);
-
-  // Linha para o dashboard IoT (formato fixo, separado por ';')
-  Serial.print(F("DADOS;T="));   Serial.print(temperatura, 1);
-  Serial.print(F(";H="));        Serial.print(humidade, 1);
-  Serial.print(F(";ESTADO="));   Serial.print(NOMES_ESTADO[estado]);
-  Serial.print(F(";TA="));       Serial.print(lim.tAten);
-  Serial.print(F(";TC="));       Serial.print(lim.tCrit);
-  Serial.print(F(";HA="));       Serial.print(lim.hAten);
-  Serial.print(F(";HC="));       Serial.println(lim.hCrit);
-}
-
-void lerSensor() {
-  float h = dht.readHumidity();
-  float t = dht.readTemperature();
-
-  if (isnan(h) || isnan(t)) {
-    estado = ERRO_SENSOR;
-    Serial.println(F("ERRO: falha na leitura do DHT"));
-    Serial.println(F("DADOS;ESTADO=ERRO"));
-    return;
-  }
-
-  temperatura = t;
-  humidade = h;
-  estado = avaliar(t, h);
-  enviarSerie();
-}
-
-// ============================================================================
-//  Edição dos limiares com os botões
-// ============================================================================
-void sairEdicao() {
-  modoEdicao = false;
-  guardarLimiares();
-  Serial.println(F(">> Limiares atualizados e guardados na EEPROM"));
-  imprimirLimiares();
-  if (!isnan(temperatura)) {
-    estado = avaliar(temperatura, humidade);   // reavalia com os novos valores
-  }
-}
-
-void alterarParam(int8_t delta) {
-  int16_t mn, mx;
-  limitesParam(paramAtual, mn, mx);
-  int16_t* v = valorParam(paramAtual);
-  *v = constrain(*v + delta, mn, mx);
-}
-
-void tratarBotoes() {
-  bool menu  = foiPremido(btnMenu);
-  bool mais  = foiPremido(btnMais);
-  bool menos = foiPremido(btnMenos);
-
-  if (menu) {
-    tUltimaTecla = millis();
-    if (!modoEdicao) {
-      modoEdicao = true;
-      paramAtual = 0;
-      Serial.println(F(">> Modo de edicao dos limiares"));
-    } else if (++paramAtual >= N_PARAMS) {
-      sairEdicao();
+// Trata um botão do comando IR
+void tratarComando(uint8_t cmd) {
+  if (EM(cmd, IR_MODO)) {
+    // Alterna o modo. Ao passar para manual, parte do nível atual
+    // para os LEDs não mudarem de repente.
+    if (modo == AUTOMATICO) {
+      modo = MANUAL;
+      nivelManual = nivelAuto;
+    } else {
+      modo = AUTOMATICO;
     }
-    atualizarSaidas();
+    Serial.print(F(">> Modo alterado para "));
+    Serial.println(nomeModo());
     return;
   }
 
-  if (!modoEdicao) return;
+  // Converte o botão num nível (0..3); 255 = botão sem nível associado
+  uint8_t nivel = 255;
+  if      (EM(cmd, IR_0)) nivel = 0;
+  else if (EM(cmd, IR_1)) nivel = 1;
+  else if (EM(cmd, IR_2)) nivel = 2;
+  else if (EM(cmd, IR_3)) nivel = 3;
 
-  if (mais || menos) {
-    tUltimaTecla = millis();
-    alterarParam(mais ? +1 : -1);
-    atualizarSaidas();
+  if (nivel == 255) {
+    Serial.print(F(">> Botao IR sem funcao, codigo 0x"));
+    Serial.println(cmd, HEX);
+    return;
   }
 
-  if (millis() - tUltimaTecla >= TIMEOUT_EDICAO_MS) {
-    sairEdicao();
-    atualizarSaidas();
+  if (modo == MANUAL) {
+    nivelManual = nivel;
+    Serial.print(F(">> Nivel manual: "));
+    Serial.print(PERCENTAGEM[nivel]);
+    Serial.println(F(" %"));
+  } else {
+    Serial.println(F(">> Em modo AUTO; carregue em " NOME_TECLA_MODO
+                     " para passar a MANUAL"));
+  }
+}
+
+// ============================================================================
+//  Tarefa 1 — Atuação (período 20 ms)
+//  Lê o comando IR e aplica o nível escolhido aos LEDs por PWM.
+// ============================================================================
+void tarefaAtuacao() {
+  if (IrReceiver.decode()) {
+    bool repeticao = false;
+#ifdef IRDATA_FLAGS_IS_REPEAT
+    // Com a tecla carregada, o comando real repete o código; ignora as
+    // repetições para não alternar o modo várias vezes seguidas.
+    repeticao = IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT;
+#endif
+    if (!repeticao) {
+      tratarComando(IrReceiver.decodedIRData.command);
+    }
+    IrReceiver.resume();               // prepara a receção do próximo código
+  }
+
+  nivelAtual = (modo == AUTOMATICO) ? nivelAuto : nivelManual;
+
+  // Percentagem -> duty cycle de 0 a 255
+  uint8_t duty = (uint16_t)PERCENTAGEM[nivelAtual] * 255 / 100;
+  for (uint8_t i = 0; i < N_LEDS; i++) {
+    analogWrite(PINS_LED[i], duty);
+  }
+}
+
+// ============================================================================
+//  Tarefa 2 — Sensores (período 100 ms)
+//  Lê o LDR e o PIR e calcula o nível do modo automático.
+// ============================================================================
+void tarefaSensores() {
+  // --- LDR: leitura de 0..1023 convertida para volts ---
+  tensaoLDR = analogRead(PIN_LDR) * 5.0 / 1023.0;
+
+  uint8_t nivelLuz;
+#if LDR_LIGADO_AO_5V
+  if      (tensaoLDR > V_DIA)   nivelLuz = 0;   // dia (tensão alta)
+  else if (tensaoLDR > V_NOITE) nivelLuz = 1;   // crepúsculo
+  else                          nivelLuz = 2;   // noite (tensão baixa)
+#else
+  if      (tensaoLDR < V_DIA)   nivelLuz = 0;   // dia (tensão baixa)
+  else if (tensaoLDR < V_NOITE) nivelLuz = 1;   // crepúsculo
+  else                          nivelLuz = 2;   // noite (tensão alta)
+#endif
+  bool noite = (nivelLuz == 2);
+
+  // --- PIR: presença com tempo de retenção ---
+  if (digitalRead(PIN_PIR) == HIGH) {
+    movimento = true;
+    ultimoMovimento = millis();
+  } else if (movimento && millis() - ultimoMovimento >= TEMPO_PRESENCA_MS) {
+    movimento = false;
+  }
+
+  // À noite, com presença, a iluminação sobe para 100%
+  nivelAuto = (noite && movimento) ? NIVEL_MAX : nivelLuz;
+
+  // De 10 em 10 execuções (1 s) escreve o estado no monitor série
+  if (++contadorLog >= 10) {
+    contadorLog = 0;
+    imprimirEstado();
   }
 }
 
@@ -368,40 +269,25 @@ void tratarBotoes() {
 void setup() {
   Serial.begin(9600);
 
-  pinMode(PIN_BUZZER, OUTPUT);
-  pinMode(PIN_BTN_MENU, INPUT_PULLUP);
-  pinMode(PIN_BTN_MAIS, INPUT_PULLUP);
-  pinMode(PIN_BTN_MENOS, INPUT_PULLUP);
+  pinMode(PIN_PIR, INPUT);
+  for (uint8_t i = 0; i < N_LEDS; i++) {
+    pinMode(PINS_LED[i], OUTPUT);
+  }
 
-  lcd.begin(16, 2);
-  dht.begin();
-  carregarLimiares();
+  IrReceiver.begin(PIN_IR);
 
-  escreverLinha(0, "Sistema B");
-  escreverLinha(1, "A iniciar...");
-
-  Serial.println(F("=== Sistema B - Monitorizacao das condicoes de circulacao ==="));
-  imprimirLimiares();
-
-  delay(2000);          // o DHT precisa de ~1-2 s para estabilizar
-  lerSensor();
-  atualizarSaidas();
-  tLeitura = tPisca = millis();
+  Serial.println(F("=== Sistema A - Iluminacao publica inteligente ==="));
+  Serial.println(F(NOME_TECLA_MODO ": alterna AUTO/MANUAL | 0-3: nivel manual"));
 }
 
 void loop() {
-  tratarBotoes();
-
+  // Escalonador cíclico: corre cada tarefa quando o seu período expira.
   unsigned long agora = millis();
-
-  if (agora - tLeitura >= PERIODO_LEITURA_MS) {
-    tLeitura = agora;
-    if (!modoEdicao) lerSensor();
-  }
-
-  if (agora - tPisca >= PERIODO_PISCA_MS) {
-    tPisca = agora;
-    piscaLigado = !piscaLigado;
-    atualizarSaidas();
+  for (uint8_t i = 0; i < N_TAREFAS; i++) {
+    if (agora - tarefas[i].ultimaExec >= tarefas[i].periodo) {
+      // Soma o período (em vez de "= agora") para manter a cadência fixa
+      tarefas[i].ultimaExec += tarefas[i].periodo;
+      tarefas[i].funcao();
+    }
   }
 }
