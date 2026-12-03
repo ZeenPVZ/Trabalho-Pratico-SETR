@@ -73,7 +73,7 @@ Cada sistema deve incluir um requisito adicional: interrupções, IoT Dashboard,
 
 ## Grupo
 
-- **Elementos:** [Afonso Ferreira - 27981, José Oliveira - 16941, José Rebelo - 31516]
+- **Elementos:** Afonso Ferreira - 27981, José Oliveira - 16941, José Rebelo - 31516
 - **Curso:** Engenharia de Sistemas Informáticos
 - **Unidade curricular:** Sistemas Embebidos em Tempo Real
-- **Ano letivo:** [2026/2027]
+- **Ano letivo:** 2026/2027
