@@ -52,7 +52,7 @@ Os botões usam `INPUT_PULLUP`, por isso ficam normalmente em HIGH e são lidos 
 
 ## Como executar
 
-### Sketch na pasta Circuito A
+### Sistema A - Arduino Uno
 
 Abra `Circuito A/Circuito_A/Circuito_A.ino` na Arduino IDE e selecione Arduino Uno. Como o ficheiro é atualmente igual ao do Sistema B, precisa das bibliotecas **DHT sensor library** e **Adafruit Unified Sensor**; LiquidCrystal e EEPROM já vêm com o ambiente Arduino. O Monitor Série funciona a **9600 baud**. Este sketch não corresponde ao Sistema A de iluminação pública.
 
